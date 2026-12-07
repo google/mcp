@@ -7,6 +7,10 @@ updates:
     directory: "/sdk-samples/python"
     schedule:
       interval: "weekly"
+    # Wait 7 days before proposing a new release, so regressions or
+    # compromised versions can be caught and pulled first.
+    cooldown:
+      default-days: 7
     groups:
       python-sdk-samples:
         patterns:
