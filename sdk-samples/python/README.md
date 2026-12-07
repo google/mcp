@@ -81,14 +81,18 @@ python get_prompt.py https://run.googleapis.com/mcp PROJECT_ID deploy \
 
 ## Test the samples
 
-The tests call live Google MCP servers with ADC and only read data. The test
-project needs the Cloud Quotas, Gemini Cloud Assist, and Cloud Run APIs and MCP servers
-enabled, and the test identity needs read access to them.
+The tests call live Google MCP servers with ADC and only read data. This
+repository doesn't run them automatically, so run them before you open or
+update a pull request, and paste the results into the pull request description.
+
+The test project needs the Cloud Quotas, Gemini Cloud Assist, and Cloud Run APIs
+and MCP servers enabled, and you need the MCP Tool User (`roles/mcp.toolUser`)
+role and read access to them.
 
 ```sh
 pip install -r requirements.txt -r requirements-test.txt
 export GOOGLE_CLOUD_PROJECT=PROJECT_ID
-pytest samples_test.py
+pytest samples_test.py -v
 ```
 
 ## Contributing

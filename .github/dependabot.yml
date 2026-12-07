@@ -1,5 +1,6 @@
-# Opens pull requests to update pinned dependencies, so that CI tests every
-# new MCP SDK release against the samples.
+# Opens pull requests to update pinned dependencies for the SDK samples.
+# This repository has no CI, so test each update manually before merging
+# (see the "Test the samples" section in each sample README).
 version: 2
 updates:
   - package-ecosystem: "pip"
@@ -10,7 +11,3 @@ updates:
       python-sdk-samples:
         patterns:
           - "*"
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "monthly"
