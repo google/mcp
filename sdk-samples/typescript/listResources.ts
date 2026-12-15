@@ -14,8 +14,6 @@
 
 // Lists the resources on a Google MCP server (resources/list).
 
-import { parseArgs } from 'node:util';
-
 // [START mcp_resources_list]
 import { Client, ProtocolError, SdkError } from '@modelcontextprotocol/client';
 import type { Resource } from '@modelcontextprotocol/client';
@@ -23,14 +21,14 @@ import type { Resource } from '@modelcontextprotocol/client';
 import { createAuthorizedTransport } from './mcpAuth.ts';
 
 /**
- * Lists all resources on a Google MCP server.
+ * Lists all resources on a Google MCP server and prints each resource's URI,
+ * MIME type, and name.
  *
  * @param serverUrl The MCP server endpoint, for example
  *     "https://geminicloudassist.googleapis.com/mcp".
  * @param projectId The Google Cloud project to use for quota and billing.
- * @returns The resources that the server provides.
  */
-export async function listResources(serverUrl: string, projectId: string): Promise<Resource[]> {
+export async function listResources(serverUrl: string, projectId: string): Promise<void> {
   // The client negotiates the MCP protocol version with the server.
   const client = new Client(
     { name: 'google-mcp-sdk-samples', version: '1.0.0' },
@@ -43,8 +41,12 @@ export async function listResources(serverUrl: string, projectId: string): Promi
     // Without a cursor, the SDK follows nextCursor and returns every page.
     ({ resources } = await client.listResources());
   } catch (error) {
+    // JSON-RPC errors throw ProtocolError. Transport and authentication
+    // errors throw SdkError.
     if (error instanceof ProtocolError || error instanceof SdkError) {
-      console.log(`resources/list failed with error ${error.code}: ${error.message}`);
+      console.error(`error: resources/list failed with error ${error.code}: ${error.message}`);
+    } else {
+      console.error(`error: resources/list failed: ${error}`);
     }
     throw error;
   } finally {
@@ -54,27 +56,5 @@ export async function listResources(serverUrl: string, projectId: string): Promi
   for (const resource of resources) {
     console.log(`${resource.uri} (${resource.mimeType}): ${resource.name}`);
   }
-  return resources;
 }
 // [END mcp_resources_list]
-
-if (import.meta.main) {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: { help: { type: 'boolean', short: 'h' } },
-  });
-  if (values.help || positionals.length !== 2) {
-    const usage = [
-      'Usage: npx tsx listResources.ts SERVER_URL PROJECT_ID',
-      '',
-      'Lists the resources on a Google MCP server (resources/list).',
-      '',
-      '  SERVER_URL  The MCP server endpoint URL.',
-      '  PROJECT_ID  Your Google Cloud project ID.',
-    ].join('\n');
-    (values.help ? console.log : console.error)(usage);
-    process.exit(values.help ? 0 : 2);
-  }
-  const [serverUrl, projectId] = positionals as [string, string];
-  await listResources(serverUrl, projectId);
-}

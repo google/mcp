@@ -14,8 +14,6 @@
 
 // Lists the prompts on a Google MCP server (prompts/list).
 
-import { parseArgs } from 'node:util';
-
 // [START mcp_prompts_list]
 import { Client, ProtocolError, SdkError } from '@modelcontextprotocol/client';
 import type { Prompt } from '@modelcontextprotocol/client';
@@ -23,14 +21,14 @@ import type { Prompt } from '@modelcontextprotocol/client';
 import { createAuthorizedTransport } from './mcpAuth.ts';
 
 /**
- * Lists all prompts on a Google MCP server.
+ * Lists all prompts on a Google MCP server and prints each prompt's name,
+ * arguments, and description.
  *
  * @param serverUrl The MCP server endpoint, for example
  *     "https://run.googleapis.com/mcp".
  * @param projectId The Google Cloud project to use for quota and billing.
- * @returns The prompts that the server provides.
  */
-export async function listPrompts(serverUrl: string, projectId: string): Promise<Prompt[]> {
+export async function listPrompts(serverUrl: string, projectId: string): Promise<void> {
   // The client negotiates the MCP protocol version with the server.
   const client = new Client(
     { name: 'google-mcp-sdk-samples', version: '1.0.0' },
@@ -43,8 +41,12 @@ export async function listPrompts(serverUrl: string, projectId: string): Promise
     // Without a cursor, the SDK follows nextCursor and returns every page.
     ({ prompts } = await client.listPrompts());
   } catch (error) {
+    // JSON-RPC errors throw ProtocolError. Transport and authentication
+    // errors throw SdkError.
     if (error instanceof ProtocolError || error instanceof SdkError) {
-      console.log(`prompts/list failed with error ${error.code}: ${error.message}`);
+      console.error(`error: prompts/list failed with error ${error.code}: ${error.message}`);
+    } else {
+      console.error(`error: prompts/list failed: ${error}`);
     }
     throw error;
   } finally {
@@ -56,27 +58,5 @@ export async function listPrompts(serverUrl: string, projectId: string): Promise
     const args = (prompt.arguments ?? []).map((argument) => argument.name);
     console.log(`${prompt.name}(${args.join(', ')}): ${prompt.description}`);
   }
-  return prompts;
 }
 // [END mcp_prompts_list]
-
-if (import.meta.main) {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: { help: { type: 'boolean', short: 'h' } },
-  });
-  if (values.help || positionals.length !== 2) {
-    const usage = [
-      'Usage: npx tsx listPrompts.ts SERVER_URL PROJECT_ID',
-      '',
-      'Lists the prompts on a Google MCP server (prompts/list).',
-      '',
-      '  SERVER_URL  The MCP server endpoint URL.',
-      '  PROJECT_ID  Your Google Cloud project ID.',
-    ].join('\n');
-    (values.help ? console.log : console.error)(usage);
-    process.exit(values.help ? 0 : 2);
-  }
-  const [serverUrl, projectId] = positionals as [string, string];
-  await listPrompts(serverUrl, projectId);
-}

@@ -43,7 +43,9 @@ with servers that support MCP version `2026-07-28` and with earlier servers.
     ```
 
 1.  In your Google Cloud project, [enable the product API](https://docs.cloud.google.com/mcp/enable-disable-mcp-servers)
-    for the MCP server that you want to use.
+    for the MCP server that you want to use. To run the tests, also enable the
+    Compute Engine API (`compute.googleapis.com`), because the Cloud Quotas
+    test lists Compute Engine quotas.
 1.  Make sure you have the MCP Tool User (`roles/mcp.toolUser`) role and the
     product roles that the tool, prompt, or resource requires.
 1.  Install the dependencies:
@@ -54,25 +56,30 @@ with servers that support MCP version `2026-07-28` and with earlier servers.
 
 ## Run the samples
 
-The samples run TypeScript directly with [`tsx`](https://tsx.is), which
-`npm install` installs. Replace `PROJECT_ID` with your Google Cloud project ID.
+Each sample is an exported async function that prints its result to stdout.
+If a request fails, the sample prints an error message that starts with
+`error:` to stderr and rethrows the error. The samples don't have a
+command-line interface, so call a sample function from your own code. For
+example, to list the tools on the Cloud Quotas MCP server, replace
+`PROJECT_ID` with your Google Cloud project ID:
+
+```ts
+import { listTools } from './listTools.ts';
+
+await listTools('https://cloudquotas.googleapis.com/mcp', 'PROJECT_ID');
+```
+
+The quickest way to run a sample is to run its test. The tests run TypeScript
+directly with [`tsx`](https://tsx.is), which `npm install` installs. For
+example, to run only the `listTools` sample, run the following command:
 
 ```sh
-# List and call tools on the Cloud Quotas MCP server.
-npx tsx listTools.ts https://cloudquotas.googleapis.com/mcp PROJECT_ID
-npx tsx callTool.ts https://cloudquotas.googleapis.com/mcp PROJECT_ID list_quota_infos \
-    --arguments '{"parent": "projects/PROJECT_ID/locations/global/services/compute.googleapis.com"}'
-
-# List and read resources on the Gemini Cloud Assist MCP server.
-npx tsx listResources.ts https://geminicloudassist.googleapis.com/mcp PROJECT_ID
-npx tsx listResourceTemplates.ts https://geminicloudassist.googleapis.com/mcp PROJECT_ID
-npx tsx readResource.ts https://geminicloudassist.googleapis.com/mcp PROJECT_ID ui://geminicloudassist/canvas.html
-
-# List and get prompts on the Cloud Run MCP server.
-npx tsx listPrompts.ts https://run.googleapis.com/mcp PROJECT_ID
-npx tsx getPrompt.ts https://run.googleapis.com/mcp PROJECT_ID deploy \
-    --arguments '{"project": "PROJECT_ID", "region": "us-central1"}'
+GOOGLE_CLOUD_PROJECT=PROJECT_ID npx tsx --test --test-name-pattern="listTools" samples.test.ts
 ```
+
+To run a different sample, replace `listTools` with the name of the sample
+function, such as `callTool` or `readResource`. For the MCP server and the
+arguments that each test uses, see [`samples.test.ts`](samples.test.ts).
 
 > **Note:** The Cloud Run `deploy` prompt returns instructions for a model to
 > deploy a Cloud Run service by using the `deploy_service_from_file_contents`
@@ -84,7 +91,10 @@ npx tsx getPrompt.ts https://run.googleapis.com/mcp PROJECT_ID deploy \
 
 The tests call live Google MCP servers with ADC and only read data. The test
 project needs the Cloud Quotas, Gemini Cloud Assist, and Cloud Run APIs and MCP
-servers enabled, and the test identity needs read access to them. This
+servers enabled, and the test identity needs read access to them. The test
+project also needs the Compute Engine API (`compute.googleapis.com`) enabled,
+because the Cloud Quotas test lists Compute Engine quotas. The tests check what
+each sample prints to stdout and stderr. This
 repository doesn't run the tests in CI, so run them manually before you open a
 pull request.
 

@@ -18,6 +18,9 @@
 // GOOGLE_CLOUD_PROJECT environment variable. They only read data: the prompts
 // test checks the messages that prompts/get returns and never sends them to a
 // model or calls a tool.
+//
+// The samples print their results instead of returning them, so the tests
+// check what the samples print.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -37,7 +40,8 @@ if (!PROJECT_ID) {
 }
 const REGION = 'us-central1';
 
-// Tools: Cloud Quotas. The list_quota_infos tool is read-only.
+// Tools: Cloud Quotas. The list_quota_infos tool is read-only. The test lists
+// Compute Engine quotas, so the project needs the Compute Engine API enabled.
 const CLOUD_QUOTAS_MCP_URL = 'https://cloudquotas.googleapis.com/mcp';
 const TOOL_NAME = 'list_quota_infos';
 
@@ -51,73 +55,80 @@ const RESOURCE_URI = 'ui://geminicloudassist/canvas.html';
 const CLOUD_RUN_MCP_URL = 'https://run.googleapis.com/mcp';
 const PROMPT_NAME = 'deploy';
 
-// Records what a sample prints with console.log, and still prints it.
-function captureOutput(t: TestContext): () => string {
-  const log = t.mock.method(console, 'log');
-  return () => log.mock.calls.map((call) => call.arguments.join(' ')).join('\n');
+// Records what a sample prints with console.log (stdout) or console.error
+// (stderr), and still prints it.
+function captureOutput(t: TestContext, method: 'log' | 'error' = 'log'): () => string[] {
+  const mock = t.mock.method(console, method);
+  return () => mock.mock.calls.map((call) => call.arguments.join(' '));
 }
 
 test('listTools', async (t) => {
   const output = captureOutput(t);
-  const tools = await listTools(CLOUD_QUOTAS_MCP_URL, PROJECT_ID);
+  await listTools(CLOUD_QUOTAS_MCP_URL, PROJECT_ID);
 
-  assert.ok(tools.map((tool) => tool.name).includes(TOOL_NAME));
-  assert.ok(output().includes(TOOL_NAME));
+  // The sample prints each tool as "name: description".
+  assert.ok(output().some((line) => line.startsWith(`${TOOL_NAME}: `)));
 });
 
-test('callTool', async () => {
-  const result = await callTool(CLOUD_QUOTAS_MCP_URL, PROJECT_ID, TOOL_NAME, {
+test('callTool', async (t) => {
+  const output = captureOutput(t);
+  const errorOutput = captureOutput(t, 'error');
+  await callTool(CLOUD_QUOTAS_MCP_URL, PROJECT_ID, TOOL_NAME, {
     parent: `projects/${PROJECT_ID}/locations/global/services/compute.googleapis.com`,
   });
 
-  assert.ok(!result.isError);
-  assert.ok(result.content.length > 0 || result.structuredContent !== undefined);
+  // The sample prints a tool error to stderr, and the tool result to stdout.
+  assert.deepEqual(errorOutput(), []);
+  assert.ok(output().length > 0);
 });
 
-test('listPrompts', async () => {
-  const prompts = await listPrompts(CLOUD_RUN_MCP_URL, PROJECT_ID);
+test('listPrompts', async (t) => {
+  const output = captureOutput(t);
+  await listPrompts(CLOUD_RUN_MCP_URL, PROJECT_ID);
 
-  assert.ok(prompts.map((prompt) => prompt.name).includes(PROMPT_NAME));
+  // The sample prints each prompt as "name(arguments): description".
+  assert.ok(output().some((line) => line.startsWith(`${PROMPT_NAME}(`)));
 });
 
 test('getPrompt', async (t) => {
   const output = captureOutput(t);
-  const result = await getPrompt(CLOUD_RUN_MCP_URL, PROJECT_ID, PROMPT_NAME, {
+  await getPrompt(CLOUD_RUN_MCP_URL, PROJECT_ID, PROMPT_NAME, {
     project: PROJECT_ID,
     region: REGION,
   });
 
-  // An empty response means the server didn't render the prompt.
-  assert.ok(result.messages.length > 0);
-  const message = result.messages[0]!;
-  assert.equal(message.role, 'user');
-  assert.equal(message.content.type, 'text');
+  // The sample prints each text message as "role: text". No output means the
+  // server didn't render the prompt.
   const expectedText =
     'Use the deploy_service_from_file_contents tool to deploy the current ' +
     `folder in project ${PROJECT_ID} in region ${REGION}`;
-  assert.ok(message.content.type === 'text' && message.content.text.includes(expectedText));
-  assert.ok(output().includes(expectedText));
+  assert.ok(output().some((line) => line.startsWith('user: ') && line.includes(expectedText)));
 });
 
-test('listResources', async () => {
-  const resources = await listResources(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID);
+test('listResources', async (t) => {
+  const output = captureOutput(t);
+  await listResources(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID);
 
-  assert.ok(resources.map((resource) => resource.uri).includes(RESOURCE_URI));
+  // The sample prints each resource as "uri (MIME type): name".
+  assert.ok(output().some((line) => line.startsWith(`${RESOURCE_URI} (`)));
 });
 
-test('listResourceTemplates', async () => {
-  // The server doesn't provide templates, so only check the call succeeds.
-  const templates = await listResourceTemplates(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID);
+test('listResourceTemplates', async (t) => {
+  const output = captureOutput(t);
+  await listResourceTemplates(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID);
 
-  assert.ok(Array.isArray(templates));
+  // The server doesn't provide templates, so only check that the sample
+  // prints the templates or a message that there aren't any.
+  assert.ok(output().length > 0);
 });
 
-test('readResource', async () => {
-  const result = await readResource(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID, RESOURCE_URI);
+test('readResource', async (t) => {
+  const output = captureOutput(t);
+  await readResource(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID, RESOURCE_URI);
 
-  assert.ok(result.contents.length > 0);
-  const contents = result.contents[0]!;
-  assert.equal(contents.uri, RESOURCE_URI);
-  assert.equal(contents.mimeType, 'text/html;profile=mcp-app');
-  assert.ok('text' in contents && contents.text.length > 0);
+  // The sample prints each text item as "uri (MIME type): N characters".
+  const expectedPrefix = `${RESOURCE_URI} (text/html;profile=mcp-app): `;
+  const line = output().find((outputLine) => outputLine.startsWith(expectedPrefix));
+  assert.ok(line, `Expected a line that starts with "${expectedPrefix}".`);
+  assert.match(line, /: [1-9]\d* characters$/);
 });

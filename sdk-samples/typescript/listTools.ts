@@ -14,8 +14,6 @@
 
 // Lists the tools on a Google MCP server (tools/list).
 
-import { parseArgs } from 'node:util';
-
 // [START mcp_tools_list]
 import { Client, ProtocolError, SdkError } from '@modelcontextprotocol/client';
 import type { Tool } from '@modelcontextprotocol/client';
@@ -23,14 +21,14 @@ import type { Tool } from '@modelcontextprotocol/client';
 import { createAuthorizedTransport } from './mcpAuth.ts';
 
 /**
- * Lists all tools on a Google MCP server.
+ * Lists all tools on a Google MCP server and prints each tool's name and
+ * description.
  *
  * @param serverUrl The MCP server endpoint, for example
  *     "https://cloudquotas.googleapis.com/mcp".
  * @param projectId The Google Cloud project to use for quota and billing.
- * @returns The tools that the server provides.
  */
-export async function listTools(serverUrl: string, projectId: string): Promise<Tool[]> {
+export async function listTools(serverUrl: string, projectId: string): Promise<void> {
   // The client negotiates the MCP protocol version with the server.
   const client = new Client(
     { name: 'google-mcp-sdk-samples', version: '1.0.0' },
@@ -43,8 +41,12 @@ export async function listTools(serverUrl: string, projectId: string): Promise<T
     // Without a cursor, the SDK follows nextCursor and returns every page.
     ({ tools } = await client.listTools());
   } catch (error) {
+    // JSON-RPC errors throw ProtocolError. Transport and authentication
+    // errors throw SdkError.
     if (error instanceof ProtocolError || error instanceof SdkError) {
-      console.log(`tools/list failed with error ${error.code}: ${error.message}`);
+      console.error(`error: tools/list failed with error ${error.code}: ${error.message}`);
+    } else {
+      console.error(`error: tools/list failed: ${error}`);
     }
     throw error;
   } finally {
@@ -54,27 +56,5 @@ export async function listTools(serverUrl: string, projectId: string): Promise<T
   for (const tool of tools) {
     console.log(`${tool.name}: ${tool.description}`);
   }
-  return tools;
 }
 // [END mcp_tools_list]
-
-if (import.meta.main) {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: { help: { type: 'boolean', short: 'h' } },
-  });
-  if (values.help || positionals.length !== 2) {
-    const usage = [
-      'Usage: npx tsx listTools.ts SERVER_URL PROJECT_ID',
-      '',
-      'Lists the tools on a Google MCP server (tools/list).',
-      '',
-      '  SERVER_URL  The MCP server endpoint URL.',
-      '  PROJECT_ID  Your Google Cloud project ID.',
-    ].join('\n');
-    (values.help ? console.log : console.error)(usage);
-    process.exit(values.help ? 0 : 2);
-  }
-  const [serverUrl, projectId] = positionals as [string, string];
-  await listTools(serverUrl, projectId);
-}
