@@ -23,14 +23,9 @@ package samples
 
 import (
 	"bytes"
-	"context"
 	"os"
-	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -44,6 +39,7 @@ const (
 	// resource.
 	geminiCloudAssistMCPURL = "https://geminicloudassist.googleapis.com/mcp"
 	resourceURI             = "ui://geminicloudassist/canvas.html"
+	resourceMIMEType        = "text/html;profile=mcp-app"
 
 	// Prompts: Cloud Run. The deploy prompt suggests a tool that deploys a
 	// service, but prompts/get only returns a templated message.
@@ -51,141 +47,125 @@ const (
 	promptName     = "deploy"
 )
 
-// setup returns the test project and a context, or skips the test if
+// testProject returns the test project, or skips the test if
 // GOOGLE_CLOUD_PROJECT isn't set.
-func setup(t *testing.T) (context.Context, string) {
+func testProject(t *testing.T) string {
 	t.Helper()
 	projectID := os.Getenv("GOOGLE_CLOUD_PROJECT")
 	if projectID == "" {
 		t.Skip("GOOGLE_CLOUD_PROJECT is not set; skipping live test")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	t.Cleanup(cancel)
-	return ctx, projectID
+	return projectID
+}
+
+// assertContains reports an error if got doesn't contain want.
+func assertContains(t *testing.T, name, got, want string) {
+	t.Helper()
+	if !strings.Contains(got, want) {
+		t.Errorf("%s output does not contain %q:\n%s", name, want, got)
+	}
 }
 
 func TestListTools(t *testing.T) {
-	ctx, projectID := setup(t)
-	var out bytes.Buffer
+	projectID := testProject(t)
+	var buf bytes.Buffer
 
-	tools, err := ListTools(ctx, &out, cloudQuotasMCPURL, projectID)
-	if err != nil {
+	if err := ListTools(&buf, cloudQuotasMCPURL, projectID); err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
+	t.Log(buf.String())
 
-	if !slices.ContainsFunc(tools, func(tool *mcp.Tool) bool { return tool.Name == toolName }) {
-		t.Errorf("ListTools did not return the %s tool", toolName)
-	}
-	if !strings.Contains(out.String(), toolName) {
-		t.Errorf("ListTools output does not contain %s:\n%s", toolName, out.String())
-	}
+	assertContains(t, "ListTools", buf.String(), toolName+": ")
 }
 
 func TestCallTool(t *testing.T) {
-	ctx, projectID := setup(t)
+	projectID := testProject(t)
+	var buf bytes.Buffer
 	arguments := map[string]any{
 		"parent": "projects/" + projectID + "/locations/global/services/compute.googleapis.com",
 	}
 
-	result, err := CallTool(ctx, &bytes.Buffer{}, cloudQuotasMCPURL, projectID, toolName, arguments)
-	if err != nil {
+	// CallTool returns an error if the tool returns IsError=true.
+	if err := CallTool(&buf, cloudQuotasMCPURL, projectID, toolName, arguments); err != nil {
 		t.Fatalf("CallTool: %v", err)
 	}
+	t.Log(buf.String())
 
-	if result.IsError {
-		t.Errorf("CallTool returned IsError=true")
-	}
-	if len(result.Content) == 0 && result.StructuredContent == nil {
-		t.Errorf("CallTool returned no content")
+	if strings.TrimSpace(buf.String()) == "" {
+		t.Errorf("CallTool wrote no content")
 	}
 }
 
 func TestListPrompts(t *testing.T) {
-	ctx, projectID := setup(t)
+	projectID := testProject(t)
+	var buf bytes.Buffer
 
-	prompts, err := ListPrompts(ctx, &bytes.Buffer{}, cloudRunMCPURL, projectID)
-	if err != nil {
+	if err := ListPrompts(&buf, cloudRunMCPURL, projectID); err != nil {
 		t.Fatalf("ListPrompts: %v", err)
 	}
+	t.Log(buf.String())
 
-	if !slices.ContainsFunc(prompts, func(prompt *mcp.Prompt) bool { return prompt.Name == promptName }) {
-		t.Errorf("ListPrompts did not return the %s prompt", promptName)
-	}
+	assertContains(t, "ListPrompts", buf.String(), promptName+"(")
 }
 
 func TestGetPrompt(t *testing.T) {
-	ctx, projectID := setup(t)
-	var out bytes.Buffer
+	projectID := testProject(t)
+	var buf bytes.Buffer
 	arguments := map[string]string{"project": projectID, "region": region}
 
-	result, err := GetPrompt(ctx, &out, cloudRunMCPURL, projectID, promptName, arguments)
-	if err != nil {
+	if err := GetPrompt(&buf, cloudRunMCPURL, projectID, promptName, arguments); err != nil {
 		t.Fatalf("GetPrompt: %v", err)
 	}
+	t.Log(buf.String())
 
-	// An empty response means the server didn't render the prompt.
-	if len(result.Messages) == 0 {
-		t.Fatalf("GetPrompt returned no messages")
-	}
-	message := result.Messages[0]
-	if message.Role != "user" {
-		t.Errorf("first message role = %q, want %q", message.Role, "user")
-	}
+	// An empty output means the server didn't render the prompt.
 	expectedText := "Use the deploy_service_from_file_contents tool to deploy the current " +
 		"folder in project " + projectID + " in region " + region
-	text, ok := message.Content.(*mcp.TextContent)
-	if !ok {
-		t.Fatalf("first message content is %T, want *mcp.TextContent", message.Content)
-	}
-	if !strings.Contains(text.Text, expectedText) {
-		t.Errorf("first message text does not contain %q:\n%s", expectedText, text.Text)
-	}
-	if !strings.Contains(out.String(), expectedText) {
-		t.Errorf("GetPrompt output does not contain %q:\n%s", expectedText, out.String())
-	}
+	assertContains(t, "GetPrompt", buf.String(), "user: ")
+	assertContains(t, "GetPrompt", buf.String(), expectedText)
 }
 
 func TestListResources(t *testing.T) {
-	ctx, projectID := setup(t)
+	projectID := testProject(t)
+	var buf bytes.Buffer
 
-	resources, err := ListResources(ctx, &bytes.Buffer{}, geminiCloudAssistMCPURL, projectID)
-	if err != nil {
+	if err := ListResources(&buf, geminiCloudAssistMCPURL, projectID); err != nil {
 		t.Fatalf("ListResources: %v", err)
 	}
+	t.Log(buf.String())
 
-	if !slices.ContainsFunc(resources, func(resource *mcp.Resource) bool { return resource.URI == resourceURI }) {
-		t.Errorf("ListResources did not return the %s resource", resourceURI)
-	}
+	assertContains(t, "ListResources", buf.String(), resourceURI+" (")
 }
 
 func TestListResourceTemplates(t *testing.T) {
-	ctx, projectID := setup(t)
+	projectID := testProject(t)
+	var buf bytes.Buffer
 
-	// The server doesn't provide templates, so only check the call succeeds.
-	if _, err := ListResourceTemplates(ctx, &bytes.Buffer{}, geminiCloudAssistMCPURL, projectID); err != nil {
+	if err := ListResourceTemplates(&buf, geminiCloudAssistMCPURL, projectID); err != nil {
 		t.Fatalf("ListResourceTemplates: %v", err)
+	}
+	t.Log(buf.String())
+
+	// The server might not provide templates, so only check that the sample
+	// wrote either a template or the empty-list message.
+	if strings.TrimSpace(buf.String()) == "" {
+		t.Errorf("ListResourceTemplates wrote no output")
 	}
 }
 
 func TestReadResource(t *testing.T) {
-	ctx, projectID := setup(t)
+	projectID := testProject(t)
+	var buf bytes.Buffer
 
-	result, err := ReadResource(ctx, &bytes.Buffer{}, geminiCloudAssistMCPURL, projectID, resourceURI)
-	if err != nil {
+	if err := ReadResource(&buf, geminiCloudAssistMCPURL, projectID, resourceURI); err != nil {
 		t.Fatalf("ReadResource: %v", err)
 	}
+	t.Log(buf.String())
 
-	if len(result.Contents) == 0 {
-		t.Fatalf("ReadResource returned no contents")
-	}
-	contents := result.Contents[0]
-	if contents.URI != resourceURI {
-		t.Errorf("contents URI = %q, want %q", contents.URI, resourceURI)
-	}
-	if want := "text/html;profile=mcp-app"; contents.MIMEType != want {
-		t.Errorf("contents MIME type = %q, want %q", contents.MIMEType, want)
-	}
-	if contents.Text == "" {
-		t.Errorf("contents text is empty")
+	got := buf.String()
+	assertContains(t, "ReadResource", got, "URI: "+resourceURI+"\n")
+	assertContains(t, "ReadResource", got, "MIME type: "+resourceMIMEType+"\n")
+	if _, text, ok := strings.Cut(got, "Text:\n"); !ok || strings.TrimSpace(text) == "" {
+		t.Errorf("ReadResource output has no text content:\n%s", got)
 	}
 }

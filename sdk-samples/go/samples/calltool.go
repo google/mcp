@@ -18,69 +18,71 @@ package samples
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
+	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// CallTool calls a tool on a Google MCP server (tools/call).
+// CallTool calls a tool on a Google MCP server (tools/call) and writes the
+// tool's text content and structured content to w.
 //
 // serverURL is the MCP server endpoint, for example
 // "https://cloudquotas.googleapis.com/mcp". projectID is the Google Cloud
 // project to use for quota and billing. toolName is the tool to call, for
 // example "list_quota_infos". arguments are the tool's input arguments, as
 // defined by its InputSchema.
-func CallTool(ctx context.Context, w io.Writer, serverURL, projectID, toolName string, arguments map[string]any) (*mcp.CallToolResult, error) {
+func CallTool(w io.Writer, serverURL, projectID, toolName string, arguments map[string]any) error {
+	ctx := context.Background()
+
 	httpClient, err := NewAuthorizedHTTPClient(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("create authorized client: %w", err)
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: serverURL, HTTPClient: httpClient}
 	client := mcp.NewClient(&mcp.Implementation{Name: "google-mcp-samples", Version: "1.0.0"}, nil)
 	// The client negotiates the MCP protocol version with the server.
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", serverURL, err)
+		return fmt.Errorf("connect to %s: %w", serverURL, err)
 	}
 	defer session.Close()
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: toolName, Arguments: arguments})
 	if err != nil {
 		// Transport, authentication, and protocol errors return an error.
-		var rpcErr *jsonrpc.Error
-		if errors.As(err, &rpcErr) {
-			fmt.Fprintf(w, "tools/call failed with error %d: %v\n", rpcErr.Code, err)
-		} else {
-			fmt.Fprintf(w, "tools/call failed: %v\n", err)
-		}
-		return nil, fmt.Errorf("tools/call: %w", err)
-	}
-
-	// A tool that fails returns IsError=true instead of an error.
-	if result.IsError {
-		fmt.Fprintf(w, "The %s tool returned an error:\n", toolName)
+		// JSON-RPC errors are a *jsonrpc.Error with a Code.
+		return fmt.Errorf("tools/call: %w", err)
 	}
 
 	// Unstructured content, such as text, for the model.
+	var texts []string
 	for _, content := range result.Content {
 		if text, ok := content.(*mcp.TextContent); ok {
-			fmt.Fprintln(w, text.Text)
+			texts = append(texts, text.Text)
 		}
+	}
+
+	// A tool that fails returns IsError=true instead of an error, and
+	// describes the failure in its content.
+	if result.IsError {
+		return fmt.Errorf("the %s tool returned an error: %s", toolName, strings.Join(texts, "\n"))
+	}
+
+	for _, text := range texts {
+		fmt.Fprintln(w, text)
 	}
 
 	// Structured content that matches the tool's OutputSchema, if any.
 	if result.StructuredContent != nil {
 		structured, err := json.Marshal(result.StructuredContent)
 		if err != nil {
-			return nil, fmt.Errorf("encode structured content: %w", err)
+			return fmt.Errorf("encode structured content: %w", err)
 		}
 		fmt.Fprintln(w, string(structured))
 	}
-
-	return result, nil
+	return nil
 }
 
 // [END mcp_tools_call]

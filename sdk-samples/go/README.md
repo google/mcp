@@ -13,15 +13,18 @@ sample runs one MCP operation and shows what's specific to Google MCP servers:
     example `https://cloudquotas.googleapis.com/mcp`.
 -   **Error handling:** transport, authentication, and protocol errors are
     returned as a Go `error` (JSON-RPC errors as `*jsonrpc.Error` with a
-    `Code`), while a tool that fails returns `IsError: true`.
+    `Code`), while a tool that fails returns `IsError: true`. The samples wrap
+    each error with context and return it to the caller, and `CallTool`
+    returns an error when the tool returns `IsError: true`.
 
 The samples use the SDK's automatic protocol version negotiation, so they work
 with servers that support MCP version `2026-07-28` and with earlier servers.
 
 ## Samples
 
-Each sample is a function in the [`samples`](samples) package. The
-[`cmd`](cmd) directory has a command-line program for each sample.
+Each sample is a function in the [`samples`](samples) package. Each function
+writes its results to an `io.Writer` and returns an `error` that describes what
+failed.
 
 | Operation | Sample | Region tag |
 | --- | --- | --- |
@@ -46,8 +49,11 @@ Each sample is a function in the [`samples`](samples) package. The
 
 1.  In your Google Cloud project, [enable the product API](https://docs.cloud.google.com/mcp/enable-disable-mcp-servers)
     for the MCP server that you want to use.
-1.  Make sure you have the MCP Tool User (`roles/mcp.toolUser`) role and the
-    product roles that the tool, prompt, or resource requires.
+1.  To run the tests, also enable the Compute Engine API
+    (`compute.googleapis.com`) in your project. The Cloud Quotas test lists
+    Compute Engine quotas.
+1.  Get the MCP Tool User (`roles/mcp.toolUser`) role and the product roles
+    that the tool, prompt, or resource requires.
 1.  Download the dependencies:
 
     ```sh
@@ -56,39 +62,56 @@ Each sample is a function in the [`samples`](samples) package. The
 
 ## Run the samples
 
-Replace `PROJECT_ID` with your Google Cloud project ID. Pass flags, such as
-`-arguments`, before the positional arguments.
+Each sample is a function that you call from your own code. Pass an
+`io.Writer`, such as `os.Stdout`, the MCP server URL, your Google Cloud project
+ID, and any operation-specific arguments. For example, to list the tools on the
+Cloud Quotas MCP server:
+
+```go
+package main
+
+import (
+	"log"
+	"os"
+
+	"github.com/google/mcp/sdk-samples/go/samples"
+)
+
+func main() {
+	err := samples.ListTools(os.Stdout, "https://cloudquotas.googleapis.com/mcp", "PROJECT_ID")
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+Replace `PROJECT_ID` with your Google Cloud project ID.
+
+The quickest way to run a sample is to run its test. For example, to run the
+`ListTools` sample against the Cloud Quotas MCP server:
 
 ```sh
-# List and call tools on the Cloud Quotas MCP server.
-go run ./cmd/listtools https://cloudquotas.googleapis.com/mcp PROJECT_ID
-go run ./cmd/calltool \
-    -arguments '{"parent": "projects/PROJECT_ID/locations/global/services/compute.googleapis.com"}' \
-    https://cloudquotas.googleapis.com/mcp PROJECT_ID list_quota_infos
-
-# List and read resources on the Gemini Cloud Assist MCP server.
-go run ./cmd/listresources https://geminicloudassist.googleapis.com/mcp PROJECT_ID
-go run ./cmd/listresourcetemplates https://geminicloudassist.googleapis.com/mcp PROJECT_ID
-go run ./cmd/readresource https://geminicloudassist.googleapis.com/mcp PROJECT_ID ui://geminicloudassist/canvas.html
-
-# List and get prompts on the Cloud Run MCP server.
-go run ./cmd/listprompts https://run.googleapis.com/mcp PROJECT_ID
-go run ./cmd/getprompt \
-    -arguments '{"project": "PROJECT_ID", "region": "us-central1"}' \
-    https://run.googleapis.com/mcp PROJECT_ID deploy
+GOOGLE_CLOUD_PROJECT=PROJECT_ID go test ./samples -run TestListTools -v
 ```
+
+The `-v` flag shows the sample's output in the test log. Each sample has a test
+with a matching name: `TestListTools`, `TestCallTool`, `TestListPrompts`,
+`TestGetPrompt`, `TestListResources`, `TestListResourceTemplates`, and
+`TestReadResource`.
 
 > **Note:** The Cloud Run `deploy` prompt returns instructions for a model to
 > deploy a Cloud Run service by using the `deploy_service_from_file_contents`
-> tool. `getprompt.go` only prints the prompt messages and doesn't run any
+> tool. `getprompt.go` only writes the prompt messages and doesn't run any
 > tools. If you pass the messages to an agent that can call tools, the agent
 > can create a Cloud Run service in your project.
 
 ## Test the samples
 
 The tests call live Google MCP servers with ADC and only read data. The test
-project needs the Cloud Quotas, Gemini Cloud Assist, and Cloud Run APIs and MCP servers
-enabled, and the test identity needs read access to them. If
+project needs the Cloud Quotas, Gemini Cloud Assist, and Cloud Run APIs and MCP
+servers enabled, and the test identity needs read access to them. The test
+project also needs the Compute Engine API (`compute.googleapis.com`) enabled,
+because the Cloud Quotas test lists Compute Engine quotas. If
 `GOOGLE_CLOUD_PROJECT` isn't set, the tests are skipped.
 
 This repository doesn't run the tests automatically. Run them manually before

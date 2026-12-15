@@ -17,58 +17,52 @@ package samples
 // [START mcp_tools_list]
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ListTools lists all tools on a Google MCP server (tools/list).
+// ListTools lists all tools on a Google MCP server (tools/list) and writes
+// the name and description of each tool to w.
 //
 // serverURL is the MCP server endpoint, for example
 // "https://cloudquotas.googleapis.com/mcp". projectID is the Google Cloud
 // project to use for quota and billing.
-func ListTools(ctx context.Context, w io.Writer, serverURL, projectID string) ([]*mcp.Tool, error) {
+func ListTools(w io.Writer, serverURL, projectID string) error {
+	ctx := context.Background()
+
 	httpClient, err := NewAuthorizedHTTPClient(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("create authorized client: %w", err)
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: serverURL, HTTPClient: httpClient}
 	client := mcp.NewClient(&mcp.Implementation{Name: "google-mcp-samples", Version: "1.0.0"}, nil)
 	// The client negotiates the MCP protocol version with the server.
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", serverURL, err)
+		return fmt.Errorf("connect to %s: %w", serverURL, err)
 	}
 	defer session.Close()
 
-	// Follow NextCursor until the server returns every page.
-	var tools []*mcp.Tool
+	// Follow NextCursor until the server returns every page. Transport,
+	// authentication, and protocol errors return an error. JSON-RPC errors
+	// are a *jsonrpc.Error with a Code.
 	params := &mcp.ListToolsParams{}
 	for {
 		result, err := session.ListTools(ctx, params)
 		if err != nil {
-			var rpcErr *jsonrpc.Error
-			if errors.As(err, &rpcErr) {
-				fmt.Fprintf(w, "tools/list failed with error %d: %v\n", rpcErr.Code, err)
-			} else {
-				fmt.Fprintf(w, "tools/list failed: %v\n", err)
-			}
-			return nil, fmt.Errorf("tools/list: %w", err)
+			return fmt.Errorf("tools/list: %w", err)
 		}
-		tools = append(tools, result.Tools...)
+		for _, tool := range result.Tools {
+			fmt.Fprintf(w, "%s: %s\n", tool.Name, tool.Description)
+		}
 		if result.NextCursor == "" {
 			break
 		}
 		params.Cursor = result.NextCursor
 	}
-
-	for _, tool := range tools {
-		fmt.Fprintf(w, "%s: %s\n", tool.Name, tool.Description)
-	}
-	return tools, nil
+	return nil
 }
 
 // [END mcp_tools_list]

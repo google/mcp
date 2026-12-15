@@ -17,17 +17,16 @@ package samples
 // [START mcp_prompts_get]
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// GetPrompt gets a rendered prompt from a Google MCP server (prompts/get).
+// GetPrompt gets a rendered prompt from a Google MCP server (prompts/get) and
+// writes each prompt message to w as "role: text".
 //
-// This sample only prints the prompt messages that the server returns. It
+// This sample only writes the prompt messages that the server returns. It
 // doesn't send them to a model, so it doesn't run any tools that the prompt
 // mentions.
 //
@@ -36,29 +35,27 @@ import (
 // use for quota and billing. promptName is the prompt to get, for example
 // "deploy". arguments are the prompt arguments. Prompt argument values are
 // always strings.
-func GetPrompt(ctx context.Context, w io.Writer, serverURL, projectID, promptName string, arguments map[string]string) (*mcp.GetPromptResult, error) {
+func GetPrompt(w io.Writer, serverURL, projectID, promptName string, arguments map[string]string) error {
+	ctx := context.Background()
+
 	httpClient, err := NewAuthorizedHTTPClient(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("create authorized client: %w", err)
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: serverURL, HTTPClient: httpClient}
 	client := mcp.NewClient(&mcp.Implementation{Name: "google-mcp-samples", Version: "1.0.0"}, nil)
 	// The client negotiates the MCP protocol version with the server.
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", serverURL, err)
+		return fmt.Errorf("connect to %s: %w", serverURL, err)
 	}
 	defer session.Close()
 
 	result, err := session.GetPrompt(ctx, &mcp.GetPromptParams{Name: promptName, Arguments: arguments})
 	if err != nil {
-		var rpcErr *jsonrpc.Error
-		if errors.As(err, &rpcErr) {
-			fmt.Fprintf(w, "prompts/get failed with error %d: %v\n", rpcErr.Code, err)
-		} else {
-			fmt.Fprintf(w, "prompts/get failed: %v\n", err)
-		}
-		return nil, fmt.Errorf("prompts/get: %w", err)
+		// Transport, authentication, and protocol errors return an error.
+		// JSON-RPC errors are a *jsonrpc.Error with a Code.
+		return fmt.Errorf("prompts/get: %w", err)
 	}
 
 	if result.Description != "" {
@@ -71,8 +68,7 @@ func GetPrompt(ctx context.Context, w io.Writer, serverURL, projectID, promptNam
 			fmt.Fprintf(w, "%s: %s\n", message.Role, text.Text)
 		}
 	}
-
-	return result, nil
+	return nil
 }
 
 // [END mcp_prompts_get]

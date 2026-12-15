@@ -17,63 +17,57 @@ package samples
 // [START mcp_prompts_list]
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ListPrompts lists all prompts on a Google MCP server (prompts/list).
+// ListPrompts lists all prompts on a Google MCP server (prompts/list) and
+// writes the name, argument names, and description of each prompt to w.
 //
 // serverURL is the MCP server endpoint, for example
 // "https://run.googleapis.com/mcp". projectID is the Google Cloud
 // project to use for quota and billing.
-func ListPrompts(ctx context.Context, w io.Writer, serverURL, projectID string) ([]*mcp.Prompt, error) {
+func ListPrompts(w io.Writer, serverURL, projectID string) error {
+	ctx := context.Background()
+
 	httpClient, err := NewAuthorizedHTTPClient(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("create authorized client: %w", err)
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: serverURL, HTTPClient: httpClient}
 	client := mcp.NewClient(&mcp.Implementation{Name: "google-mcp-samples", Version: "1.0.0"}, nil)
 	// The client negotiates the MCP protocol version with the server.
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", serverURL, err)
+		return fmt.Errorf("connect to %s: %w", serverURL, err)
 	}
 	defer session.Close()
 
-	// Follow NextCursor until the server returns every page.
-	var prompts []*mcp.Prompt
+	// Follow NextCursor until the server returns every page. Transport,
+	// authentication, and protocol errors return an error. JSON-RPC errors
+	// are a *jsonrpc.Error with a Code.
 	params := &mcp.ListPromptsParams{}
 	for {
 		result, err := session.ListPrompts(ctx, params)
 		if err != nil {
-			var rpcErr *jsonrpc.Error
-			if errors.As(err, &rpcErr) {
-				fmt.Fprintf(w, "prompts/list failed with error %d: %v\n", rpcErr.Code, err)
-			} else {
-				fmt.Fprintf(w, "prompts/list failed: %v\n", err)
-			}
-			return nil, fmt.Errorf("prompts/list: %w", err)
+			return fmt.Errorf("prompts/list: %w", err)
 		}
-		prompts = append(prompts, result.Prompts...)
+		for _, prompt := range result.Prompts {
+			var argumentNames []string
+			for _, argument := range prompt.Arguments {
+				argumentNames = append(argumentNames, argument.Name)
+			}
+			fmt.Fprintf(w, "%s(%s): %s\n", prompt.Name, strings.Join(argumentNames, ", "), prompt.Description)
+		}
 		if result.NextCursor == "" {
 			break
 		}
 		params.Cursor = result.NextCursor
 	}
-
-	for _, prompt := range prompts {
-		var argumentNames []string
-		for _, argument := range prompt.Arguments {
-			argumentNames = append(argumentNames, argument.Name)
-		}
-		fmt.Fprintf(w, "%s(%s): %s\n", prompt.Name, strings.Join(argumentNames, ", "), prompt.Description)
-	}
-	return prompts, nil
+	return nil
 }
 
 // [END mcp_prompts_list]

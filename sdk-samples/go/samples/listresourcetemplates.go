@@ -17,60 +17,60 @@ package samples
 // [START mcp_resource_templates_list]
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
-	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // ListResourceTemplates lists all resource templates on a Google MCP server
-// (resources/templates/list). A server that doesn't provide any templates
-// returns an empty list.
+// (resources/templates/list) and writes the URI template, MIME type, and name
+// of each template to w. A server that doesn't provide any templates returns
+// an empty list.
 //
 // serverURL is the MCP server endpoint, for example
 // "https://geminicloudassist.googleapis.com/mcp". projectID is the Google Cloud
 // project to use for quota and billing.
-func ListResourceTemplates(ctx context.Context, w io.Writer, serverURL, projectID string) ([]*mcp.ResourceTemplate, error) {
+func ListResourceTemplates(w io.Writer, serverURL, projectID string) error {
+	ctx := context.Background()
+
 	httpClient, err := NewAuthorizedHTTPClient(ctx, projectID)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("create authorized client: %w", err)
 	}
 	transport := &mcp.StreamableClientTransport{Endpoint: serverURL, HTTPClient: httpClient}
 	client := mcp.NewClient(&mcp.Implementation{Name: "google-mcp-samples", Version: "1.0.0"}, nil)
 	// The client negotiates the MCP protocol version with the server.
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", serverURL, err)
+		return fmt.Errorf("connect to %s: %w", serverURL, err)
 	}
 	defer session.Close()
 
-	// Follow NextCursor until the server returns every page.
-	var templates []*mcp.ResourceTemplate
+	// Follow NextCursor until the server returns every page. Transport,
+	// authentication, and protocol errors return an error. JSON-RPC errors
+	// are a *jsonrpc.Error with a Code.
+	count := 0
 	params := &mcp.ListResourceTemplatesParams{}
 	for {
 		result, err := session.ListResourceTemplates(ctx, params)
 		if err != nil {
-			var rpcErr *jsonrpc.Error
-			if errors.As(err, &rpcErr) {
-				fmt.Fprintf(w, "resources/templates/list failed with error %d: %v\n", rpcErr.Code, err)
-			} else {
-				fmt.Fprintf(w, "resources/templates/list failed: %v\n", err)
-			}
-			return nil, fmt.Errorf("resources/templates/list: %w", err)
+			return fmt.Errorf("resources/templates/list: %w", err)
 		}
-		templates = append(templates, result.ResourceTemplates...)
+		for _, template := range result.ResourceTemplates {
+			fmt.Fprintf(w, "%s (%s): %s\n", template.URITemplate, template.MIMEType, template.Name)
+			count++
+		}
 		if result.NextCursor == "" {
 			break
 		}
 		params.Cursor = result.NextCursor
 	}
 
-	for _, template := range templates {
-		fmt.Fprintf(w, "%s (%s): %s\n", template.URITemplate, template.MIMEType, template.Name)
+	if count == 0 {
+		fmt.Fprintln(w, "No resource templates found.")
 	}
-	return templates, nil
+	return nil
 }
 
 // [END mcp_resource_templates_list]
