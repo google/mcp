@@ -14,16 +14,13 @@
 
 """Calls a tool on a Google MCP server (tools/call)."""
 
-import argparse
-import json
-
 # [START mcp_tools_call]
+import sys
 from typing import Any
 
-import anyio
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
-from mcp.types import CallToolResult, TextContent
+from mcp.types import TextContent
 
 from mcp_auth import create_authorized_http_client
 
@@ -33,7 +30,7 @@ async def call_tool(
     project_id: str,
     tool_name: str,
     arguments: dict[str, Any],
-) -> CallToolResult:
+) -> None:
     """Calls a tool on a Google MCP server.
 
     Args:
@@ -42,9 +39,6 @@ async def call_tool(
         project_id: The Google Cloud project to use for quota and billing.
         tool_name: The tool to call, for example "list_quota_infos".
         arguments: The tool's input arguments, as defined by its input_schema.
-
-    Returns:
-        The tool's result.
     """
     async with create_authorized_http_client(project_id) as http_client:
         transport = streamable_http_client(server_url, http_client=http_client)
@@ -54,43 +48,26 @@ async def call_tool(
                 result = await client.call_tool(tool_name, arguments)
             except MCPError as e:
                 # Transport, authentication, and protocol errors raise MCPError.
-                print(f"tools/call failed with error {e.code}: {e}")
+                print(
+                    f"error: tools/call failed with error {e.code}: {e}",
+                    file=sys.stderr,
+                )
                 raise
 
-    # A tool that fails returns is_error=True instead of raising an exception.
+    # A tool that fails returns is_error=True instead of raising an exception,
+    # so print its error details to stderr.
+    output = sys.stderr if result.is_error else sys.stdout
     if result.is_error:
-        print(f"The {tool_name} tool returned an error:")
+        print(f"error: The {tool_name} tool returned an error:", file=output)
 
     # Unstructured content, such as text, for the model.
     for block in result.content:
         if isinstance(block, TextContent):
-            print(block.text)
+            print(block.text, file=output)
 
     # Structured content that matches the tool's output_schema, if any.
     if result.structured_content is not None:
-        print(result.structured_content)
-
-    return result
+        print(result.structured_content, file=output)
 
 
 # [END mcp_tools_call]
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server_url", help="The MCP server endpoint URL.")
-    parser.add_argument("project_id", help="Your Google Cloud project ID.")
-    parser.add_argument("tool_name", help="The name of the tool to call.")
-    parser.add_argument(
-        "--arguments",
-        default="{}",
-        help='The tool arguments as a JSON object, for example \'{"parent": "..."}\'.',
-    )
-    args = parser.parse_args()
-    anyio.run(
-        call_tool,
-        args.server_url,
-        args.project_id,
-        args.tool_name,
-        json.loads(args.arguments),
-    )

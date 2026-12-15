@@ -14,10 +14,9 @@
 
 """Lists the tools on a Google MCP server (tools/list)."""
 
-import argparse
-
 # [START mcp_tools_list]
-import anyio
+import sys
+
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import Tool
@@ -25,16 +24,13 @@ from mcp.types import Tool
 from mcp_auth import create_authorized_http_client
 
 
-async def list_tools(server_url: str, project_id: str) -> list[Tool]:
+async def list_tools(server_url: str, project_id: str) -> None:
     """Lists all tools on a Google MCP server.
 
     Args:
         server_url: The MCP server endpoint, for example
             "https://cloudquotas.googleapis.com/mcp".
         project_id: The Google Cloud project to use for quota and billing.
-
-    Returns:
-        The tools that the server provides.
     """
     tools: list[Tool] = []
     async with create_authorized_http_client(project_id) as http_client:
@@ -51,20 +47,14 @@ async def list_tools(server_url: str, project_id: str) -> list[Tool]:
                     if not cursor:
                         break
             except MCPError as e:
-                print(f"tools/list failed with error {e.code}: {e}")
+                print(
+                    f"error: tools/list failed with error {e.code}: {e}",
+                    file=sys.stderr,
+                )
                 raise
 
     for tool in tools:
         print(f"{tool.name}: {tool.description}")
-    return tools
 
 
 # [END mcp_tools_list]
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server_url", help="The MCP server endpoint URL.")
-    parser.add_argument("project_id", help="Your Google Cloud project ID.")
-    args = parser.parse_args()
-    anyio.run(list_tools, args.server_url, args.project_id)

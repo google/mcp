@@ -14,10 +14,9 @@
 
 """Lists the resources on a Google MCP server (resources/list)."""
 
-import argparse
-
 # [START mcp_resources_list]
-import anyio
+import sys
+
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import Resource
@@ -25,16 +24,13 @@ from mcp.types import Resource
 from mcp_auth import create_authorized_http_client
 
 
-async def list_resources(server_url: str, project_id: str) -> list[Resource]:
+async def list_resources(server_url: str, project_id: str) -> None:
     """Lists all resources on a Google MCP server.
 
     Args:
         server_url: The MCP server endpoint, for example
             "https://geminicloudassist.googleapis.com/mcp".
         project_id: The Google Cloud project to use for quota and billing.
-
-    Returns:
-        The resources that the server provides.
     """
     resources: list[Resource] = []
     async with create_authorized_http_client(project_id) as http_client:
@@ -51,20 +47,14 @@ async def list_resources(server_url: str, project_id: str) -> list[Resource]:
                     if not cursor:
                         break
             except MCPError as e:
-                print(f"resources/list failed with error {e.code}: {e}")
+                print(
+                    f"error: resources/list failed with error {e.code}: {e}",
+                    file=sys.stderr,
+                )
                 raise
 
     for resource in resources:
         print(f"{resource.uri} ({resource.mime_type}): {resource.name}")
-    return resources
 
 
 # [END mcp_resources_list]
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server_url", help="The MCP server endpoint URL.")
-    parser.add_argument("project_id", help="Your Google Cloud project ID.")
-    args = parser.parse_args()
-    anyio.run(list_resources, args.server_url, args.project_id)

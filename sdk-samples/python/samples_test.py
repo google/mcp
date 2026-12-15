@@ -18,9 +18,14 @@ The tests use Application Default Credentials and the project in the
 GOOGLE_CLOUD_PROJECT environment variable. They only read data: the prompts
 test checks the messages that prompts/get returns and never sends them to a
 model or calls a tool.
+
+The samples print their results instead of returning them, so the tests check
+the printed output. The Cloud Quotas test lists Compute Engine quotas, so the
+test project also needs the Compute Engine API (compute.googleapis.com) enabled.
 """
 
 import os
+import re
 
 import pytest
 
@@ -58,67 +63,81 @@ def anyio_backend() -> str:
 
 
 async def test_list_tools(capsys: pytest.CaptureFixture[str]) -> None:
-    tools = await list_tools(CLOUD_QUOTAS_MCP_URL, PROJECT_ID)
+    await list_tools(CLOUD_QUOTAS_MCP_URL, PROJECT_ID)
 
-    assert TOOL_NAME in [tool.name for tool in tools]
-    assert TOOL_NAME in capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert f"{TOOL_NAME}: " in out
+    assert not err
 
 
-async def test_call_tool() -> None:
-    result = await call_tool(
+async def test_call_tool(capsys: pytest.CaptureFixture[str]) -> None:
+    await call_tool(
         CLOUD_QUOTAS_MCP_URL,
         PROJECT_ID,
         TOOL_NAME,
-        {"parent": f"projects/{PROJECT_ID}/locations/global/services/compute.googleapis.com"},
+        {
+            "parent": (
+                f"projects/{PROJECT_ID}/locations/global/services/"
+                "compute.googleapis.com"
+            )
+        },
     )
 
-    assert not result.is_error
-    assert result.content or result.structured_content is not None
+    out, err = capsys.readouterr()
+    # A tool that fails prints its error details to stderr.
+    assert not err
+    assert out.strip()
 
 
-async def test_list_prompts() -> None:
-    prompts = await list_prompts(CLOUD_RUN_MCP_URL, PROJECT_ID)
+async def test_list_prompts(capsys: pytest.CaptureFixture[str]) -> None:
+    await list_prompts(CLOUD_RUN_MCP_URL, PROJECT_ID)
 
-    assert PROMPT_NAME in [prompt.name for prompt in prompts]
+    out, err = capsys.readouterr()
+    assert f"{PROMPT_NAME}(" in out
+    assert not err
 
 
 async def test_get_prompt(capsys: pytest.CaptureFixture[str]) -> None:
-    result = await get_prompt(
+    await get_prompt(
         CLOUD_RUN_MCP_URL,
         PROJECT_ID,
         PROMPT_NAME,
         {"project": PROJECT_ID, "region": REGION},
     )
 
-    # An empty response means the server didn't render the prompt.
-    assert result.messages
-    assert result.messages[0].role == "user"
+    out, err = capsys.readouterr()
     expected_text = (
         "Use the deploy_service_from_file_contents tool to deploy the current "
         f"folder in project {PROJECT_ID} in region {REGION}"
     )
-    assert expected_text in result.messages[0].content.text
-    assert expected_text in capsys.readouterr().out
+    # An empty response means the server didn't render the prompt.
+    assert f"user: {expected_text}" in out
+    assert not err
 
 
-async def test_list_resources() -> None:
-    resources = await list_resources(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID)
+async def test_list_resources(capsys: pytest.CaptureFixture[str]) -> None:
+    await list_resources(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID)
 
-    assert RESOURCE_URI in [resource.uri for resource in resources]
-
-
-async def test_list_resource_templates() -> None:
-    # The server doesn't provide templates, so only check the call succeeds.
-    templates = await list_resource_templates(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID)
-
-    assert isinstance(templates, list)
+    out, err = capsys.readouterr()
+    assert f"{RESOURCE_URI} (" in out
+    assert not err
 
 
-async def test_read_resource() -> None:
-    result = await read_resource(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID, RESOURCE_URI)
+async def test_list_resource_templates(capsys: pytest.CaptureFixture[str]) -> None:
+    # The server doesn't provide templates, so only check that the call
+    # succeeds and prints a result.
+    await list_resource_templates(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID)
 
-    assert result.contents
-    contents = result.contents[0]
-    assert contents.uri == RESOURCE_URI
-    assert contents.mime_type == "text/html;profile=mcp-app"
-    assert contents.text
+    out, err = capsys.readouterr()
+    assert out.strip()
+    assert not err
+
+
+async def test_read_resource(capsys: pytest.CaptureFixture[str]) -> None:
+    await read_resource(GEMINI_CLOUD_ASSIST_MCP_URL, PROJECT_ID, RESOURCE_URI)
+
+    out, err = capsys.readouterr()
+    # MCP App UI resources use the text/html;profile=mcp-app MIME type.
+    expected_prefix = re.escape(f"{RESOURCE_URI} (text/html;profile=mcp-app): ")
+    assert re.search(rf"^{expected_prefix}[1-9]\d* characters$", out, re.MULTILINE)
+    assert not err

@@ -14,10 +14,9 @@
 
 """Lists the resource templates on a Google MCP server (resources/templates/list)."""
 
-import argparse
-
 # [START mcp_resource_templates_list]
-import anyio
+import sys
+
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ResourceTemplate
@@ -25,19 +24,13 @@ from mcp.types import ResourceTemplate
 from mcp_auth import create_authorized_http_client
 
 
-async def list_resource_templates(
-    server_url: str, project_id: str
-) -> list[ResourceTemplate]:
+async def list_resource_templates(server_url: str, project_id: str) -> None:
     """Lists all resource templates on a Google MCP server.
 
     Args:
         server_url: The MCP server endpoint, for example
             "https://geminicloudassist.googleapis.com/mcp".
         project_id: The Google Cloud project to use for quota and billing.
-
-    Returns:
-        The resource templates that the server provides. A server that
-        doesn't provide any templates returns an empty list.
     """
     templates: list[ResourceTemplate] = []
     async with create_authorized_http_client(project_id) as http_client:
@@ -54,20 +47,16 @@ async def list_resource_templates(
                     if not cursor:
                         break
             except MCPError as e:
-                print(f"resources/templates/list failed with error {e.code}: {e}")
+                print(
+                    f"error: resources/templates/list failed with error {e.code}: {e}",
+                    file=sys.stderr,
+                )
                 raise
 
+    if not templates:
+        print("No resource templates found.")
     for template in templates:
         print(f"{template.uri_template} ({template.mime_type}): {template.name}")
-    return templates
 
 
 # [END mcp_resource_templates_list]
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server_url", help="The MCP server endpoint URL.")
-    parser.add_argument("project_id", help="Your Google Cloud project ID.")
-    args = parser.parse_args()
-    anyio.run(list_resource_templates, args.server_url, args.project_id)
