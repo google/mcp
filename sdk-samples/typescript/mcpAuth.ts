@@ -36,16 +36,17 @@ export async function createAuthorizedTransport(
   projectId: string,
 ): Promise<StreamableHTTPClientTransport> {
   const auth = new GoogleAuth({ scopes: [CLOUD_PLATFORM_SCOPE] });
-  const accessToken = await auth.getAccessToken();
 
-  // Google MCP servers require an OAuth 2.0 access token and a quota project.
-  // The transport sends these headers with every request.
+  // Google MCP servers require an OAuth 2.0 access token and a quota project
+  // on every request. The transport calls token() before each request, and
+  // getAccessToken() refreshes the token when it expires (after about an
+  // hour), so long-running sessions keep working.
   return new StreamableHTTPClientTransport(new URL(serverUrl), {
+    authProvider: {
+      token: async () => (await auth.getAccessToken()) ?? undefined,
+    },
     requestInit: {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'x-goog-user-project': projectId,
-      },
+      headers: { 'x-goog-user-project': projectId },
     },
   });
 }
