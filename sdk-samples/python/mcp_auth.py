@@ -15,11 +15,31 @@
 """Shared authentication helper for the Google MCP server SDK samples."""
 
 # [START mcp_client_auth]
+from collections.abc import Generator
+
 import google.auth
 from google.auth.transport.requests import Request
 import httpx2
 
 CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+
+
+class GoogleADCAuth(httpx2.Auth):
+    """Adds a current OAuth 2.0 access token from ADC to each request."""
+
+    def __init__(self) -> None:
+        self._credentials, _ = google.auth.default(scopes=[CLOUD_PLATFORM_SCOPE])
+        self._request = Request()
+
+    def auth_flow(
+        self, request: httpx2.Request
+    ) -> Generator[httpx2.Request, httpx2.Response, None]:
+        # Access tokens expire after about an hour. Refresh the token when it's
+        # missing or expired, so long-running sessions keep working.
+        if not self._credentials.valid:
+            self._credentials.refresh(self._request)
+        request.headers["Authorization"] = f"Bearer {self._credentials.token}"
+        yield request
 
 
 def create_authorized_http_client(project_id: str) -> httpx2.AsyncClient:
@@ -34,16 +54,11 @@ def create_authorized_http_client(project_id: str) -> httpx2.AsyncClient:
     Returns:
         An httpx2.AsyncClient to pass to the MCP Streamable HTTP transport.
     """
-    credentials, _ = google.auth.default(scopes=[CLOUD_PLATFORM_SCOPE])
-    credentials.refresh(Request())
-
-    # Google MCP servers require an OAuth 2.0 access token and a quota project.
-    # The MCP SDK sends these headers with every request.
+    # Google MCP servers require an OAuth 2.0 access token and a quota project
+    # on every request that the MCP SDK sends.
     return httpx2.AsyncClient(
-        headers={
-            "Authorization": f"Bearer {credentials.token}",
-            "x-goog-user-project": project_id,
-        },
+        auth=GoogleADCAuth(),
+        headers={"x-goog-user-project": project_id},
         timeout=httpx2.Timeout(30.0, read=300.0),
     )
 
