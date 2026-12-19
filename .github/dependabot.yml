@@ -1,0 +1,17 @@
+# Opens pull requests to update pinned dependencies for the SDK samples.
+# This repository has no CI, so test each update manually before merging
+# (see the "Test the samples" section in each sample README).
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/sdk-samples/python"
+    schedule:
+      interval: "weekly"
+    # Wait 7 days before proposing a new release, so regressions or
+    # compromised versions can be caught and pulled first.
+    cooldown:
+      default-days: 7
+    groups:
+      python-sdk-samples:
+        patterns:
+          - "*"
