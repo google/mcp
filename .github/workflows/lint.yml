@@ -1,0 +1,64 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: 'lint'
+
+on:
+  pull_request:
+  push:
+    branches:
+      - 'main'
+  workflow_dispatch:
+
+# Jobs request only the access they need.
+permissions: {}
+
+concurrency:
+  group: '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}'
+  cancel-in-progress: true
+
+jobs:
+  license:
+    name: 'license'
+    runs-on: 'ubuntu-24.04'
+    timeout-minutes: 5
+    permissions:
+      contents: 'read'
+    steps:
+      - name: 'Check out repository'
+        uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 'Set up Go'
+        uses: 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5' # v7.1.0
+        with:
+          go-version: 'stable'
+          cache: false
+
+      # Scans the whole repo, not just changed files, so every source file
+      # keeps a header. seed_data.sql is skipped because generate_seed.py
+      # regenerates it.
+      - name: 'Check license headers'
+        run: |-
+          go run github.com/google/addlicense@v1.1.1 -check \
+            -ignore '**/*.csv' \
+            -ignore '**/*.png' \
+            -ignore '**/*.svg' \
+            -ignore '**/.gitkeep' \
+            -ignore '**/package-lock.json' \
+            -ignore '**/manifest.json' \
+            -ignore '**/robots.txt' \
+            -ignore 'examples/allstrides/seed_data.sql' \
+            .
